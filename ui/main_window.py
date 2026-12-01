@@ -11,8 +11,10 @@ from PySide6.QtWidgets import (
 from core.board_manager import BoardManager, PlyRecord
 from core.engine_service import LEVELS, EngineService
 from core.evaluator import BEST, BLUNDER, cp_white, format_score
+from core.review import describe, eval_series, key_moments, summary_text, worst_moments
 from ui.board_widget import BoardWidget
 from ui.eval_bar_widget import EvalBarWidget
+from ui.eval_graph_widget import EvalGraphWidget
 
 
 class MainWindow(QMainWindow):
@@ -23,6 +25,9 @@ class MainWindow(QMainWindow):
         self.board = self.game.board  # same object the board widget draws
         self.pending_retry = False
         self.engine_ok = True
+        self.reviewing = False  # board_view is showing a past position, not the live game
+        self.review_k = 0
+        self._moments = []
 
         self.engine = EngineService(engine_path)
         self.engine.worker.analysed.connect(self.on_analysed)
@@ -53,19 +58,35 @@ class MainWindow(QMainWindow):
         self.feedback.setWordWrap(True)
         self.accuracy = QLabel()
         self.moves = QListWidget()
+        self.graph = EvalGraphWidget()
+        self.graph.ply_selected.connect(self.review_position)
+        self.summary = QLabel()
+        self.summary.setWordWrap(True)
+        self.key_list = QListWidget()
+        self.key_list.setMaximumHeight(110)
+        self.key_list.itemClicked.connect(self.review_moment)
+        self.back_btn = QPushButton("Volver a la partida")
+        self.back_btn.setEnabled(False)
+        self.back_btn.clicked.connect(self.leave_review)
 
         side = QVBoxLayout()
         for w in (QLabel("Nivel del bot"), self.level, self.color, self.coach, new_btn, hint_btn,
-                  self.undo_btn, self.continue_btn, save_btn, load_btn, self.feedback, self.accuracy, self.moves):
+                  self.undo_btn, self.continue_btn, save_btn, load_btn, self.feedback, self.accuracy, self.summary, QLabel("Momentos clave (tus peores jugadas)"),
+                  self.key_list, self.back_btn, self.moves):
             side.addWidget(w)
         row = QHBoxLayout()
-        row.addWidget(self.eval_bar)
-        row.addWidget(self.board_view, 1)
+        board_row = QHBoxLayout()
+        board_row.addWidget(self.eval_bar)
+        board_row.addWidget(self.board_view, 1)
+        column = QVBoxLayout()
+        column.addLayout(board_row, 1)
+        column.addWidget(self.graph)
+        row.addLayout(column, 1)
         row.addLayout(side)
         central = QWidget()
         central.setLayout(row)
         self.setCentralWidget(central)
-        self.resize(980, 640)
+        self.resize(1000, 760)
         self.new_game()
 
     # flow ---------------------------------------------------------------------
@@ -76,6 +97,8 @@ class MainWindow(QMainWindow):
     def _begin(self):
         """Common start for a new or a loaded game: reset UI state, analyse the position."""
         self.pending_retry = False
+        if self.reviewing:
+            self._end_review()
         self.board_view.flipped = self.eval_bar.flipped = self.game.user_color == chess.BLACK
         self.feedback.setText("")
         self.refresh()
@@ -116,7 +139,7 @@ class MainWindow(QMainWindow):
             self.board_view.interactive = False
             return
         if self.game.user_to_move:
-            self.board_view.interactive = True
+            self.board_view.interactive = not self.reviewing
         else:
             self.engine.request_move.emit(self.board.fen(), self.level.currentText())
 
@@ -143,12 +166,16 @@ class MainWindow(QMainWindow):
     def continue_after_blunder(self):
         if self.pending_retry:
             self.pending_retry = False
+            if self.reviewing:
+                self._end_review()
             self.refresh()
             self.next_turn()
 
     def undo(self):
         if not self.game.undo():
             return
+        if self.reviewing:
+            self._end_review()
         self.pending_retry = False
         self.feedback.setText("Jugada deshecha. Prueba otra.")
         self.refresh()
@@ -160,10 +187,56 @@ class MainWindow(QMainWindow):
             self.analyse_current()
 
     def show_hint(self):
+        if self.reviewing:
+            return
         cached = self.game.evals.get(self.board.fen())
         if self.game.user_to_move and cached and cached[1]:
             self.board_view.arrows = [cached[1]]
             self.board_view.update()
+
+    # review -------------------------------------------------------------------
+    def review_position(self, k: int, arrow: chess.Move | None = None):
+        """Show the position after k plies on the board without touching the live game."""
+        plies = self.game.plies
+        if not plies:
+            return
+        if k >= len(plies):
+            self.leave_review()
+            return
+        board = chess.Board()
+        for ply in plies[:k]:
+            board.push(ply.move)
+        self.reviewing, self.review_k = True, k
+        self.board_view.board = board
+        self.board_view.interactive = False
+        self.board_view.selected = None
+        self.board_view.arrows = [arrow] if arrow else []
+        self.board_view.update()
+        self.back_btn.setEnabled(True)
+        self.graph.current = k
+        self.graph.update()
+
+    def review_moment(self, item):
+        moment = self._moments[self.key_list.row(item)]
+        self.review_position(moment.index, moment.ply.best_move)  # the position just before the mistake
+
+    def _end_review(self):
+        self.reviewing = False
+        self.board_view.board = self.board
+        self.board_view.arrows = []
+        self.board_view.selected = None
+        self.board_view.update()
+        self.back_btn.setEnabled(False)
+        self.graph.current = None
+        self.graph.update()
+
+    def leave_review(self):
+        if not self.reviewing:
+            return
+        self._end_review()
+        # re-analysing restores whose turn it is; a pending blunder pause or a finished game stay as they are
+        if not self.pending_retry and not self.game.is_over:
+            self.analyse_current()
 
     # save / load --------------------------------------------------------------
     def save_game(self):
@@ -198,8 +271,9 @@ class MainWindow(QMainWindow):
         return f"{ply.numbered_san}   — {ply.label}" if ply.is_user and ply.label else ply.numbered_san
 
     def refresh(self):
-        self.board_view.arrows = []
-        self.board_view.selected = None
+        if not self.reviewing:
+            self.board_view.arrows = []
+            self.board_view.selected = None
         self.board_view.update()
         self.continue_btn.setEnabled(self.pending_retry)
         self.moves.clear()
@@ -213,6 +287,13 @@ class MainWindow(QMainWindow):
         if acpl is not None:
             lines.append(f"ACPL (tu pérdida media): {acpl:.0f}")
         self.accuracy.setText("\n".join(lines))
+        plies = self.game.plies
+        self.summary.setText(summary_text(plies, self.game.user_color))
+        self.graph.set_data(eval_series(plies), [m.index + 1 for m in key_moments(plies)],
+                            self.review_k if self.reviewing else None)
+        self._moments = worst_moments(plies, self.game.user_color)
+        self.key_list.clear()
+        self.key_list.addItems([describe(m) for m in self._moments])
 
     def closeEvent(self, event):
         self.engine.shutdown()

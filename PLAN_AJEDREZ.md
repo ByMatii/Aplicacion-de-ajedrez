@@ -1,6 +1,6 @@
 # Entrenador de Ajedrez — Planificación y contexto del proyecto
 
-> **Para quien lea esto (otro chat / asistente):** este documento resume el proyecto, el estado actual (MVP hecho), las decisiones tomadas y el plan por etapas. Úsalo como contexto de partida. Idioma de la app y del código de cara al usuario: **español**. Última actualización: 28/11/2026.
+> **Para quien lea esto (otro chat / asistente):** este documento resume el proyecto, el estado actual (MVP hecho), las decisiones tomadas y el plan por etapas. Úsalo como contexto de partida. Idioma de la app y del código de cara al usuario: **español**. Última actualización: 01/12/2026.
 
 ---
 
@@ -177,13 +177,13 @@ Objetivo: base sólida antes de sumar funciones.
 
 **Salida:** se ve y se siente como una app terminada en Windows, Linux y macOS.
 
-### Etapa 3 — Análisis y revisión post-partida (2 semanas)
+### Etapa 3 — Análisis y revisión post-partida (2 semanas) — EN CURSO (ítems 1, 2 y 5 escritos el 01/12/2026; pendientes de ejecutar `pytest` y probar la UI)
 
-1. Gráfico de evolución de la ventaja (`QPainter` propio o `pyqtgraph`), con puntos de inflexión y clic para ir a la posición.
-2. Detector de momentos clave (pérdida sobre umbral o cambio de signo de la evaluación).
+1. ✅ Gráfico de evolución de la ventaja (`ui/eval_graph_widget.py`, `QPainter` propio), con puntos de inflexión y clic para ver la posición (modo "ver posición" en `MainWindow`, sin tocar la partida real).
+2. ✅ Detector de momentos clave (`core/review.py`: error/error grave o cambio de signo de la evaluación; lista de las 5 peores jugadas del usuario, clicable).
 3. Modo revisión guiada: muestra la posición *antes* del error, pide hallar la mejor jugada y luego revela la solución con flecha y explicación.
 4. Análisis profundo post-partida (hilo aparte, barra de progreso, **cancelable**).
-5. Resumen de partida: precisión por bando, conteo por etiqueta, por fase.
+5. ✅ Resumen de partida (`core/review.py`: precisión por bando, conteo por etiqueta, precisión por fase con heurística apertura/medio juego/final). Pendiente: mostrarlo como pantalla de resumen al terminar; hoy es un texto en el panel lateral.
 6. Importar partidas externas (PGN).
 7. Clasificación mejorada: umbrales según la evaluación (perder 1.0 estando +8 ≠ estando 0); etiquetas extra opcionales (Brillante, Perdió oportunidad).
 8. Reanalizar las partidas cargadas desde PGN para completar etiquetas y mejores jugadas (hoy la primera jugada queda sin etiqueta y "Mejor jugada" aparece como "Buena").
@@ -280,6 +280,6 @@ Objetivo: base sólida antes de sumar funciones.
 
 ## 9. Próximos pasos inmediatos
 
-1. **Etapa 3 (siguiente)** (gráfico de evolución de la ventaja + revisión guiada): reutiliza `PlyRecord`; incluir ahí el reanálisis de partidas cargadas (ítem 8).
+1. **Etapa 3 (en curso)**: ejecutar `pytest` y probar a mano el gráfico y los momentos clave; luego ítem 3 (revisión guiada: pedir la mejor jugada antes de revelarla), ítem 4 + 8 (análisis profundo cancelable que también reanaliza partidas cargadas) e ítems 6–7.
 2. Definir y fijar el esquema JSON final de lecciones/puzzles (§5.1) antes de la Etapa 4, y crear 2–3 ejemplos reales (un puzzle y una lección con PGN) para probar `puzzle_loader.py`.
 3. Etapa 2 cuando toque pulir la interfaz: incluye extraer el armado de `MainWindow` (ítem 9).
