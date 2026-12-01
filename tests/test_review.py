@@ -75,3 +75,26 @@ def test_summary_counts_accuracy_and_phases():
     text = summary_text(g.plies, chess.WHITE)
     assert "2 errores graves" in text and "Apertura" in text
     assert summary_text([], chess.WHITE) == ""
+
+
+def test_guided_review_flow():
+    from core.review import GuidedReview
+    g = sample_game()
+    guided = GuidedReview(worst_moments(g.plies, chess.WHITE))
+    assert guided.total == 2 and guided.current.index == 0 and not guided.is_last
+    assert guided.answer(mv("f2f3")) == "original" and guided.attempts == 1
+    assert guided.answer(mv("a2a3")) == "wrong" and not guided.solved
+    assert guided.answer(mv("e2e4")) == "correct" and guided.solved
+    assert guided.next() and guided.current.index == 2 and not guided.solved and guided.attempts == 0
+    guided.reveal()
+    assert guided.solved and guided.is_last and not guided.next()
+
+
+def test_guided_review_skips_moments_without_a_best_move():
+    from core.review import GuidedReview, solution_text
+    g = sample_game()
+    assert GuidedReview(key_moments(g.plies)).total == 2
+    for p in g.plies:
+        p.best_move = None
+    assert GuidedReview(key_moments(g.plies)).total == 0
+    assert solution_text(key_moments(sample_game().plies)[0]) == "La mejor era e4. Tu jugada f3 perdió 5.5 peones."

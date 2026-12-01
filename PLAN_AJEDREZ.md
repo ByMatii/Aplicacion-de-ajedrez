@@ -177,11 +177,11 @@ Objetivo: base sólida antes de sumar funciones.
 
 **Salida:** se ve y se siente como una app terminada en Windows, Linux y macOS.
 
-### Etapa 3 — Análisis y revisión post-partida (2 semanas) — EN CURSO (ítems 1, 2 y 5 escritos el 01/12/2026; pendientes de ejecutar `pytest` y probar la UI)
+### Etapa 3 — Análisis y revisión post-partida (2 semanas) — EN CURSO (ítems 1, 2, 3 y 5 escritos el 01/12/2026; pendientes de ejecutar `pytest` y probar la UI)
 
 1. ✅ Gráfico de evolución de la ventaja (`ui/eval_graph_widget.py`, `QPainter` propio), con puntos de inflexión y clic para ver la posición (modo "ver posición" en `MainWindow`, sin tocar la partida real).
 2. ✅ Detector de momentos clave (`core/review.py`: error/error grave o cambio de signo de la evaluación; lista de las 5 peores jugadas del usuario, clicable).
-3. Modo revisión guiada: muestra la posición *antes* del error, pide hallar la mejor jugada y luego revela la solución con flecha y explicación.
+3. ✅ Modo revisión guiada (`GuidedReview` en `core/review.py` + botones en `MainWindow`): muestra la posición *antes* del error, pide hallar la mejor jugada (solo se acepta la del motor; las alternativas equivalentes se podrán validar con Stockfish más adelante), y revela con flecha y texto; "Mostrar solución" y "Siguiente momento".
 4. Análisis profundo post-partida (hilo aparte, barra de progreso, **cancelable**).
 5. ✅ Resumen de partida (`core/review.py`: precisión por bando, conteo por etiqueta, precisión por fase con heurística apertura/medio juego/final). Pendiente: mostrarlo como pantalla de resumen al terminar; hoy es un texto en el panel lateral.
 6. Importar partidas externas (PGN).
@@ -280,6 +280,6 @@ Objetivo: base sólida antes de sumar funciones.
 
 ## 9. Próximos pasos inmediatos
 
-1. **Etapa 3 (en curso)**: ejecutar `pytest` y probar a mano el gráfico y los momentos clave; luego ítem 3 (revisión guiada: pedir la mejor jugada antes de revelarla), ítem 4 + 8 (análisis profundo cancelable que también reanaliza partidas cargadas) e ítems 6–7.
+1. **Etapa 3 (en curso)**: ejecutar `pytest` y probar a mano el gráfico y los momentos clave; luego ítem 4 + 8 (análisis profundo cancelable que también reanaliza partidas cargadas) e ítems 6–7.
 2. Definir y fijar el esquema JSON final de lecciones/puzzles (§5.1) antes de la Etapa 4, y crear 2–3 ejemplos reales (un puzzle y una lección con PGN) para probar `puzzle_loader.py`.
 3. Etapa 2 cuando toque pulir la interfaz: incluye extraer el armado de `MainWindow` (ítem 9).

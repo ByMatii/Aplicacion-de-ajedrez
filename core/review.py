@@ -115,3 +115,54 @@ def summary_text(plies: list[PlyRecord], color: chess.Color) -> str:
     if phases:
         lines.append("Precisión por fase: " + " · ".join(f"{ph} {v:.0f} %" for ph, v in phases.items()))
     return "\n".join(lines)
+
+
+def solution_text(moment: KeyMoment) -> str:
+    p = moment.ply
+    best = chess.Board(p.fen_before).san(p.best_move) if p.best_move else "?"
+    return f"La mejor era {best}. Tu jugada {p.san} perdió {(p.loss or 0) / 100:.1f} peones."
+
+
+class GuidedReview:
+    """Walks through the user's worst moments: show the position before the error, ask for the best move.
+
+    Moments without a known best move (e.g. games loaded from PGN) are skipped: there is nothing to check against.
+    """
+
+    def __init__(self, moments: list[KeyMoment]):
+        self.moments = [m for m in moments if m.ply.best_move is not None]
+        self.i = 0
+        self.solved = False  # current moment answered or revealed
+        self.attempts = 0  # wrong tries on the current moment
+
+    @property
+    def total(self) -> int:
+        return len(self.moments)
+
+    @property
+    def current(self) -> KeyMoment | None:
+        return self.moments[self.i] if self.moments else None
+
+    @property
+    def is_last(self) -> bool:
+        return self.i >= self.total - 1
+
+    def answer(self, move: chess.Move) -> str:
+        """'correct', 'original' (the move that was actually played) or 'wrong'."""
+        ply = self.current.ply
+        if move == ply.best_move:
+            self.solved = True
+            return "correct"
+        self.attempts += 1
+        return "original" if move == ply.move else "wrong"
+
+    def reveal(self) -> None:
+        self.solved = True
+
+    def next(self) -> bool:
+        """Advance to the next moment; False (and no change) if this was the last one."""
+        if self.is_last:
+            return False
+        self.i += 1
+        self.solved, self.attempts = False, 0
+        return True

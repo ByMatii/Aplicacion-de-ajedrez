@@ -11,7 +11,8 @@ from PySide6.QtWidgets import (
 from core.board_manager import BoardManager, PlyRecord
 from core.engine_service import LEVELS, EngineService
 from core.evaluator import BEST, BLUNDER, cp_white, format_score
-from core.review import describe, eval_series, key_moments, summary_text, worst_moments
+from core.review import (GuidedReview, describe, eval_series, key_moments, solution_text, summary_text,
+                         worst_moments)
 from ui.board_widget import BoardWidget
 from ui.eval_bar_widget import EvalBarWidget
 from ui.eval_graph_widget import EvalGraphWidget
@@ -27,6 +28,7 @@ class MainWindow(QMainWindow):
         self.engine_ok = True
         self.reviewing = False  # board_view is showing a past position, not the live game
         self.review_k = 0
+        self.guided: GuidedReview | None = None
         self._moments = []
 
         self.engine = EngineService(engine_path)
@@ -68,11 +70,18 @@ class MainWindow(QMainWindow):
         self.back_btn = QPushButton("Volver a la partida")
         self.back_btn.setEnabled(False)
         self.back_btn.clicked.connect(self.leave_review)
+        self.guide_btn = QPushButton("Revisión guiada")
+        self.guide_btn.clicked.connect(self.start_guided)
+        self.reveal_btn = QPushButton("Mostrar solución")
+        self.reveal_btn.clicked.connect(self.reveal_guided)
+        self.next_btn = QPushButton("Siguiente momento")
+        self.next_btn.clicked.connect(self.next_guided)
+        self._update_guided_buttons()
 
         side = QVBoxLayout()
         for w in (QLabel("Nivel del bot"), self.level, self.color, self.coach, new_btn, hint_btn,
                   self.undo_btn, self.continue_btn, save_btn, load_btn, self.feedback, self.accuracy, self.summary, QLabel("Momentos clave (tus peores jugadas)"),
-                  self.key_list, self.back_btn, self.moves):
+                  self.key_list, self.guide_btn, self.reveal_btn, self.next_btn, self.back_btn, self.moves):
             side.addWidget(w)
         row = QHBoxLayout()
         board_row = QHBoxLayout()
@@ -139,11 +148,14 @@ class MainWindow(QMainWindow):
             self.board_view.interactive = False
             return
         if self.game.user_to_move:
-            self.board_view.interactive = not self.reviewing
+            self.board_view.interactive = not self.reviewing or self.guided is not None
         else:
             self.engine.request_move.emit(self.board.fen(), self.level.currentText())
 
     def on_user_move(self, move):
+        if self.guided:  # the board shows a past position: the move is an answer, not part of the game
+            self.guided_move(move)
+            return
         self.game.push(move)
         self.refresh()
         self.analyse_current()
@@ -197,6 +209,11 @@ class MainWindow(QMainWindow):
     # review -------------------------------------------------------------------
     def review_position(self, k: int, arrow: chess.Move | None = None):
         """Show the position after k plies on the board without touching the live game."""
+        self.guided = None
+        self._update_guided_buttons()
+        self._view_position(k, arrow)
+
+    def _view_position(self, k: int, arrow: chess.Move | None = None):
         plies = self.game.plies
         if not plies:
             return
@@ -222,6 +239,9 @@ class MainWindow(QMainWindow):
 
     def _end_review(self):
         self.reviewing = False
+        self.guided = None
+        self._update_guided_buttons()
+        self.board_view.interactive = False  # the caller (or leave_review) re-enables it if it's the user's turn
         self.board_view.board = self.board
         self.board_view.arrows = []
         self.board_view.selected = None
@@ -229,6 +249,60 @@ class MainWindow(QMainWindow):
         self.back_btn.setEnabled(False)
         self.graph.current = None
         self.graph.update()
+
+    # guided review -------------------------------------------------------------
+    def start_guided(self):
+        guided = GuidedReview(worst_moments(self.game.plies, self.game.user_color))
+        if not guided.total:
+            QMessageBox.information(self, "Revisión guiada",
+                                    "No hay errores con mejor jugada conocida para repasar todavía.")
+            return
+        self.guided = guided
+        self._show_guided()
+
+    def _show_guided(self):
+        g = self.guided
+        m = g.current
+        self._view_position(m.index)  # position before the mistake, user to move
+        self.board_view.interactive = True
+        self.feedback.setText(f"Momento {g.i + 1}/{g.total}: en la jugada {m.ply.numbered_san} cometiste un "
+                              f"{m.ply.label.lower()}. Encuentra la mejor jugada.")
+        self._update_guided_buttons()
+
+    def guided_move(self, move):
+        g = self.guided
+        m = g.current
+        result = g.answer(move)
+        if result == "correct":
+            self._reveal(f"¡Correcto! {solution_text(m)}")
+        elif result == "original":
+            self.feedback.setText("Esa fue la jugada de tu partida, y fue un error. Prueba otra.")
+        else:
+            self.feedback.setText("No es la mejor. Prueba otra o pulsa Mostrar solución.")
+        self.board_view.update()
+        self._update_guided_buttons()
+
+    def reveal_guided(self):
+        if self.guided and not self.guided.solved:
+            self.guided.reveal()
+            self._reveal(solution_text(self.guided.current))
+            self._update_guided_buttons()
+
+    def _reveal(self, text: str):
+        g = self.guided
+        self.board_view.arrows = [g.current.ply.best_move]
+        self.board_view.interactive = False
+        self.feedback.setText(text + ("\nRevisión terminada." if g.is_last else ""))
+        self.board_view.update()
+
+    def next_guided(self):
+        if self.guided and self.guided.solved and self.guided.next():
+            self._show_guided()
+
+    def _update_guided_buttons(self):
+        g = self.guided
+        self.reveal_btn.setEnabled(g is not None and not g.solved)
+        self.next_btn.setEnabled(g is not None and g.solved and not g.is_last)
 
     def leave_review(self):
         if not self.reviewing:
